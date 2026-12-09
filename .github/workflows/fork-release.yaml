@@ -1,0 +1,161 @@
+name: Fork release
+
+# This workflow builds installable AdGuard Home release archives for this
+# fork, the same way the upstream project builds its own releases (see
+# scripts/make/build-release.sh and scripts/make/pack-release.sh), but using
+# only public GitHub-hosted runners and public actions, since the existing
+# build.yaml / release.yaml workflows only run for the upstream
+# AdGuardSoftwareLimited organization and rely on its private runners and
+# actions.
+#
+# Push a tag such as "v0.999.1" to build and publish a GitHub Release
+# automatically, or run this workflow manually from the Actions tab to just
+# build downloadable archives without tagging anything.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Release channel to embed in the binary'
+        required: false
+        default: 'release'
+        type: choice
+        options:
+          - development
+          - edge
+          - beta
+          - release
+          - candidate
+      version:
+        description: 'Version to embed in the binary (leave empty to auto-generate)'
+        required: false
+        default: ''
+      create_release:
+        description: 'Also publish a GitHub Release with the built archives'
+        required: false
+        default: true
+        type: boolean
+
+# Keep permissions minimal by default and only grant what each job needs.
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # Fetch tags too, in case the build scripts need them.
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Make sure gpg is available
+        run: command -v gpg || (sudo apt-get update && sudo apt-get install -y gnupg)
+
+      - name: Determine version and channel
+        id: vars
+        env:
+          INPUT_CHANNEL: ${{ inputs.channel }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          channel="${INPUT_CHANNEL:-release}"
+          echo "channel=${channel}" >> "$GITHUB_OUTPUT"
+
+          version="${INPUT_VERSION:-}"
+          if [ -z "$version" ]; then
+            if [ "$GITHUB_REF_TYPE" = 'tag' ]; then
+              version="$GITHUB_REF_NAME"
+            else
+              version="v0.0.0+$(git rev-parse --short HEAD)"
+            fi
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+          echo "Building AdGuard Home ${version} (channel: ${channel})"
+
+      - name: Install frontend dependencies
+        working-directory: client
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: client
+        run: npm run build-prod
+
+      - name: Install Go dependencies
+        run: go mod download
+
+      - name: Build release binaries for all platforms
+        env:
+          CHANNEL: ${{ steps.vars.outputs.channel }}
+          VERSION: ${{ steps.vars.outputs.version }}
+          DIST_DIR: dist
+          # There is no signing key available on a fork, so skip signing.
+          SIGN: '0'
+          VERBOSE: '1'
+        run: sh ./scripts/make/build-release.sh
+
+      - name: Pack release archives, checksums and version.json
+        env:
+          CHANNEL: ${{ steps.vars.outputs.channel }}
+          VERSION: ${{ steps.vars.outputs.version }}
+          DIST_DIR: dist
+          VERBOSE: '1'
+        # This script uses "set -o pipefail", which plain /bin/sh (dash on the
+        # runner) doesn't support, so run it with bash explicitly.
+        run: bash ./scripts/make/pack-release.sh
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: AdGuardHome-${{ steps.vars.outputs.version }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt
+            dist/version.json
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        if: github.ref_type == 'tag' || inputs.create_release == true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.vars.outputs.version }}
+          CHANNEL: ${{ steps.vars.outputs.channel }}
+        run: |
+          prerelease_flag=''
+          if [ "$CHANNEL" != 'release' ]; then
+            prerelease_flag='--prerelease'
+          fi
+
+          if gh release view "$VERSION" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$VERSION" \
+              dist/*.tar.gz dist/*.zip dist/checksums.txt dist/version.json \
+              --repo "${{ github.repository }}" \
+              --clobber \
+              ;
+          else
+            gh release create "$VERSION" \
+              dist/*.tar.gz dist/*.zip dist/checksums.txt dist/version.json \
+              --repo "${{ github.repository }}" \
+              --title "AdGuard Home ${VERSION}" \
+              --notes "Automated build of AdGuard Home ${VERSION} (channel: ${CHANNEL}) from commit ${{ github.sha }}." \
+              $prerelease_flag \
+              ;
+          fi
