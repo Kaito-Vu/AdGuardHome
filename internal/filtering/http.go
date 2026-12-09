@@ -182,6 +182,72 @@ func (d *DNSFilter) handleFilteringAddURL(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// filterUploadMaxMemory is the maximum amount of an uploaded filter-file
+// request that is kept in memory by [http.Request.ParseMultipartForm]; the
+// rest is spooled to disk.
+const filterUploadMaxMemory = 32 * 1024 * 1024
+
+// handleFilteringAddFile handles uploading of a filter-list file directly,
+// without requiring the user to host it somewhere and provide a URL.
+func (d *DNSFilter) handleFilteringAddFile(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	l := d.logger
+
+	err := r.ParseMultipartForm(filterUploadMaxMemory)
+	if err != nil {
+		aghhttp.ErrorAndLog(ctx, l, r, w, http.StatusBadRequest, "parsing multipart form: %s", err)
+
+		return
+	}
+
+	file, _, err := r.FormFile("file")
+	if err != nil {
+		aghhttp.ErrorAndLog(ctx, l, r, w, http.StatusBadRequest, "reading uploaded file: %s", err)
+
+		return
+	}
+	defer file.Close()
+
+	name := r.FormValue("name")
+	whitelist := r.FormValue("whitelist") == "true"
+
+	filt := FilterYAML{
+		Enabled: true,
+		Name:    name,
+		white:   whitelist,
+		ID:      d.idGen.next(),
+	}
+	filt.URL = filt.Path(d.conf.DataDir)
+
+	ok, err := d.updateFromUpload(&filt, file)
+	if err != nil {
+		aghhttp.ErrorAndLog(ctx, l, r, w, http.StatusBadRequest, "Couldn't read uploaded filter file: %s", err)
+
+		return
+	}
+
+	if !ok {
+		aghhttp.ErrorAndLog(ctx, l, r, w, http.StatusBadRequest, "Uploaded filter file is empty or invalid")
+
+		return
+	}
+
+	err = d.filterAdd(filt)
+	if err != nil {
+		aghhttp.ErrorAndLog(ctx, l, r, w, http.StatusBadRequest, "Filter %q: %s", name, err)
+
+		return
+	}
+
+	d.conf.ConfModifier.Apply(ctx)
+	d.EnableFilters(true)
+
+	_, err = fmt.Fprintf(w, "OK %d rules\n", filt.RulesCount)
+	if err != nil {
+		aghhttp.ErrorAndLog(ctx, l, r, w, http.StatusInternalServerError, "Couldn't write body: %s", err)
+	}
+}
+
 func (d *DNSFilter) handleFilteringRemoveURL(w http.ResponseWriter, r *http.Request) {
 	type request struct {
 		URL       string `json:"url"`
@@ -783,6 +849,7 @@ func (d *DNSFilter) RegisterFilteringHandlers() {
 	registerHTTP(http.MethodGet, "/control/filtering/status", d.handleFilteringStatus)
 	registerHTTP(http.MethodPost, "/control/filtering/config", d.handleFilteringConfig)
 	registerHTTP(http.MethodPost, "/control/filtering/add_url", d.handleFilteringAddURL)
+	registerHTTP(http.MethodPost, "/control/filtering/add_file", d.handleFilteringAddFile)
 	registerHTTP(http.MethodPost, "/control/filtering/remove_url", d.handleFilteringRemoveURL)
 	registerHTTP(http.MethodPost, "/control/filtering/set_url", d.handleFilteringSetURL)
 	registerHTTP(http.MethodPost, "/control/filtering/refresh", d.handleFilteringRefresh)

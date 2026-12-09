@@ -559,7 +559,7 @@ func (d *DNSFilter) readFromFile(
 ) (res *rulelist.ParseResult, err error) {
 	path = filepath.Clean(path)
 
-	if !pathMatchesAny(d.safeFSPatterns, path) {
+	if !d.isOwnFilterFile(path) && !pathMatchesAny(d.safeFSPatterns, path) {
 		return nil, fmt.Errorf("path %q does not match safe patterns", path)
 	}
 
@@ -575,6 +575,63 @@ func (d *DNSFilter) readFromFile(
 	p := rulelist.NewParser()
 
 	return p.Parse(tmpFile, file, *bufPtr)
+}
+
+// isOwnFilterFile returns true if path points at a file inside the filters
+// storage directory, i.e. a file that AdGuard Home itself wrote, such as the
+// contents of an uploaded filter list.  Such paths are always safe to read
+// regardless of the configured safe-FS patterns, since they were never taken
+// from user input pointing at an arbitrary location on disk.
+func (d *DNSFilter) isOwnFilterFile(path string) (ok bool) {
+	root := filepath.Join(d.conf.DataDir, filterDir) + string(filepath.Separator)
+
+	return strings.HasPrefix(path, root)
+}
+
+// updateFromUpload rewrites flt's file with the content read from src and
+// fills in flt's metadata, as if flt was just added.  flt must not be nil.
+func (d *DNSFilter) updateFromUpload(flt *FilterYAML, src io.Reader) (ok bool, err error) {
+	ctx := context.TODO()
+
+	ok, err = d.updateFromReader(ctx, flt, src)
+	flt.LastUpdated = time.Now()
+
+	return ok, err
+}
+
+// updateFromReader parses filter-list data read from src and writes it into
+// flt's file, filling in flt's metadata on success.  flt must not be nil.
+func (d *DNSFilter) updateFromReader(
+	ctx context.Context,
+	flt *FilterYAML,
+	src io.Reader,
+) (ok bool, err error) {
+	d.logger.DebugContext(ctx, "reading uploaded filter", "id", flt.ID)
+
+	var res *rulelist.ParseResult
+
+	tmpFile, err := aghrenameio.NewPendingFile(flt.Path(d.conf.DataDir), aghos.DefaultPermFile)
+	if err != nil {
+		// Don't wrap the error because it's informative enough as is.
+		return false, err
+	}
+	defer func() { err = d.finalizeUpdate(ctx, tmpFile, flt, res, err, ok) }()
+
+	bufPtr := d.bufPool.Get()
+	defer d.bufPool.Put(bufPtr)
+
+	p := rulelist.NewParser()
+	limited := ioutil.LimitReader(src, d.conf.MaxHTTPSize.Bytes())
+
+	res, err = p.Parse(tmpFile, limited, *bufPtr)
+	if err != nil {
+		// Don't wrap the error because it's informative enough as is.
+		return false, err
+	}
+
+	ok = true
+
+	return ok, nil
 }
 
 // finalizeUpdate closes and gets rid of temporary file f with filter's content

@@ -43,11 +43,16 @@ export const fetchRequest = async (url: string, method = 'GET', config: RequestC
     };
 
     if (method !== 'GET' && method !== 'HEAD' && data !== undefined) {
-        if (!headers.has('Content-Type')) {
-            headers.set('Content-Type', 'application/json');
-        }
+        if (data instanceof FormData) {
+            // Let the browser set the multipart Content-Type with its boundary.
+            init.body = data;
+        } else {
+            if (!headers.has('Content-Type')) {
+                headers.set('Content-Type', 'application/json');
+            }
 
-        init.body = shouldEncodeJSON(headers.get('Content-Type'), data) ? JSON.stringify(data) : data;
+            init.body = shouldEncodeJSON(headers.get('Content-Type'), data) ? JSON.stringify(data) : data;
+        }
     }
 
     const response = await fetch(url, init);

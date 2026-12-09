@@ -28,6 +28,7 @@ interface DnsAllowlistProps {
     removeFilter: (...args: unknown[]) => unknown;
     toggleFilterStatus: (...args: unknown[]) => unknown;
     addFilter: (...args: unknown[]) => unknown;
+    addFilterFile: (...args: unknown[]) => unknown;
     toggleFilteringModal: (...args: unknown[]) => unknown;
     handleRulesChange: (...args: unknown[]) => unknown;
     refreshFilters: (...args: unknown[]) => unknown;
@@ -41,13 +42,15 @@ class DnsAllowlist extends Component<DnsAllowlistProps> {
     }
 
     handleSubmit = (values: any) => {
-        const { name, url } = values;
+        const { name, url, file } = values;
 
         const { filtering } = this.props;
         const whitelist = true;
 
         if (filtering.modalType === MODAL_TYPE.EDIT_FILTERS) {
             this.props.editFilter(filtering.modalFilterUrl, values, whitelist);
+        } else if (file) {
+            this.props.addFilterFile(file, name, whitelist);
         } else {
             this.props.addFilter(url, name, whitelist);
         }

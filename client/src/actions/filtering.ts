@@ -65,6 +65,29 @@ export const addFilter =
         }
     };
 
+export const addFilterFile =
+    (file: File, name: string, whitelist = false) =>
+    async (dispatch: any, getState: any) => {
+        dispatch(addFilterRequest());
+        try {
+            const formData = new FormData();
+            formData.append('name', name || file.name);
+            formData.append('whitelist', String(whitelist));
+            formData.append('file', file);
+
+            await apiClient.addFilterFile(formData);
+            dispatch(addFilterSuccess(file.name));
+            if (getState().filtering.isModalOpen) {
+                dispatch(toggleFilteringModal());
+            }
+            dispatch(addSuccessToast('filter_added_successfully'));
+            dispatch(getFilteringStatus());
+        } catch (error) {
+            dispatch(addErrorToast({ error }));
+            dispatch(addFilterFailure());
+        }
+    };
+
 export const removeFilterRequest = createAction('REMOVE_FILTER_REQUEST');
 export const removeFilterFailure = createAction('REMOVE_FILTER_FAILURE');
 export const removeFilterSuccess = createAction('REMOVE_FILTER_SUCCESS');

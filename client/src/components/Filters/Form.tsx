@@ -12,6 +12,7 @@ type FormValues = {
     enabled: boolean;
     name: string;
     url: string;
+    file?: File | null;
 };
 
 const defaultValues: FormValues = {
@@ -52,7 +53,10 @@ export const Form = ({
         },
         mode: 'onBlur',
     });
-    const { handleSubmit, control } = methods;
+    const { handleSubmit, control, watch } = methods;
+
+    const file = watch('file');
+    const isAddingFilter = modalType === MODAL_TYPE.ADD_FILTERS;
 
     const openModal = (modalType: keyof typeof MODAL_TYPE, timeout = MODAL_OPEN_TIMEOUT) => {
         toggleFilteringModal(undefined);
@@ -110,7 +114,13 @@ export const Form = ({
                                 <Controller
                                     name="url"
                                     control={control}
-                                    rules={{ validate: { validateRequiredValue, validatePath } }}
+                                    rules={{
+                                        validate: {
+                                            validateRequiredValue: (value) =>
+                                                value || file ? undefined : validateRequiredValue(value),
+                                            validatePath,
+                                        },
+                                    }}
                                     render={({ field, fieldState }) => (
                                         <Input
                                             {...field}
@@ -118,6 +128,7 @@ export const Form = ({
                                             data-testid="filters_url"
                                             placeholder={t('enter_url_or_path_hint')}
                                             error={fieldState.error?.message}
+                                            disabled={Boolean(file)}
                                             trimOnBlur
                                         />
                                     )}
@@ -127,6 +138,35 @@ export const Form = ({
                             <div className="form__description">
                                 {whitelist ? t('enter_valid_allowlist') : t('enter_valid_blocklist')}
                             </div>
+
+                            {isAddingFilter && (
+                                <>
+                                    <div className="form__description text-center text-uppercase">
+                                        {t('form_separator_or')}
+                                    </div>
+
+                                    <div className="form__group">
+                                        <Controller
+                                            name="file"
+                                            control={control}
+                                            render={({ field: { onChange, onBlur, name, ref } }) => (
+                                                <input
+                                                    type="file"
+                                                    name={name}
+                                                    ref={ref}
+                                                    className="form-control-file"
+                                                    data-testid="filters_file"
+                                                    accept=".txt"
+                                                    onBlur={onBlur}
+                                                    onChange={(e) => onChange(e.target.files?.[0] ?? null)}
+                                                />
+                                            )}
+                                        />
+                                    </div>
+
+                                    <div className="form__description">{t('upload_filter_file_hint')}</div>
+                                </>
+                            )}
                         </>
                     )}
                 </div>

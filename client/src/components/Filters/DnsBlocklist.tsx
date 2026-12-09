@@ -20,6 +20,7 @@ interface DnsBlocklistProps {
     removeFilter: (...args: unknown[]) => unknown;
     toggleFilterStatus: (...args: unknown[]) => unknown;
     addFilter: (...args: unknown[]) => unknown;
+    addFilterFile: (...args: unknown[]) => unknown;
     toggleFilteringModal: (...args: unknown[]) => unknown;
     handleRulesChange: (...args: unknown[]) => unknown;
     refreshFilters: (...args: unknown[]) => unknown;
@@ -40,9 +41,13 @@ class DnsBlocklist extends Component<DnsBlocklistProps> {
                 this.props.editFilter(modalFilterUrl, values);
                 break;
             case MODAL_TYPE.ADD_FILTERS: {
-                const { name, url } = values;
+                const { name, url, file } = values;
 
-                this.props.addFilter(url, name);
+                if (file) {
+                    this.props.addFilterFile(file, name);
+                } else {
+                    this.props.addFilter(url, name);
+                }
                 break;
             }
             case MODAL_TYPE.CHOOSE_FILTERING_LIST: {

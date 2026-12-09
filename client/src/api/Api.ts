@@ -78,6 +78,8 @@ class Api {
 
     FILTERING_ADD_FILTER = { path: 'filtering/add_url', method: 'POST' };
 
+    FILTERING_ADD_FILTER_FILE = { path: 'filtering/add_file', method: 'POST' };
+
     FILTERING_REMOVE_FILTER = { path: 'filtering/remove_url', method: 'POST' };
 
     FILTERING_SET_RULES = { path: 'filtering/set_rules', method: 'POST' };
@@ -109,6 +111,15 @@ class Api {
         const { path, method } = this.FILTERING_ADD_FILTER;
         const parameters = {
             data: config,
+        };
+
+        return this.makeRequest(path, method, parameters);
+    }
+
+    addFilterFile(formData: FormData) {
+        const { path, method } = this.FILTERING_ADD_FILTER_FILE;
+        const parameters = {
+            data: formData,
         };
 
         return this.makeRequest(path, method, parameters);

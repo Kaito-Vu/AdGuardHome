@@ -17,25 +17,32 @@ const (
 	// largerReqBodySzLim is the maximum request body size for APIs expecting
 	// larger requests.
 	largerReqBodySzLim datasize.ByteSize = 4 * datasize.MB
+
+	// filterUploadReqBodySzLim is the maximum request body size for uploading
+	// a filter-list file directly.  Filter lists can be tens of megabytes in
+	// size, so this needs to be considerably larger than largerReqBodySzLim.
+	filterUploadReqBodySzLim datasize.ByteSize = 64 * datasize.MB
 )
 
-// expectsLargerRequests shows if this request should use a larger body size
-// limit.  These are exceptions for poorly designed current APIs as well as APIs
-// that are designed to expect large files and requests.  Remove once the new,
+// reqBodySizeLimit returns the body size limit that should be used for r.
+// These are exceptions for poorly designed current APIs as well as APIs that
+// are designed to expect large files and requests.  Remove once the new,
 // better APIs are up.
 //
 // See https://github.com/AdguardTeam/AdGuardHome/issues/2666 and
 // https://github.com/AdguardTeam/AdGuardHome/issues/2675.
-func expectsLargerRequests(r *http.Request) (ok bool) {
+func reqBodySizeLimit(r *http.Request) (lim datasize.ByteSize) {
 	if r.Method != http.MethodPost {
-		return false
+		return defaultReqBodySzLim
 	}
 
 	switch r.URL.Path {
 	case "/control/access/set", "/control/filtering/set_rules":
-		return true
+		return largerReqBodySzLim
+	case "/control/filtering/add_file":
+		return filterUploadReqBodySzLim
 	default:
-		return false
+		return defaultReqBodySzLim
 	}
 }
 
@@ -43,12 +50,7 @@ func expectsLargerRequests(r *http.Request) (ok bool) {
 // method limited.
 func limitRequestBody(h http.Handler) (limited http.Handler) {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		szLim := defaultReqBodySzLim
-		if expectsLargerRequests(r) {
-			szLim = largerReqBodySzLim
-		}
-
-		reader := ioutil.LimitReader(r.Body, szLim.Bytes())
+		reader := ioutil.LimitReader(r.Body, reqBodySizeLimit(r).Bytes())
 
 		// HTTP handlers aren't supposed to call r.Body.Close(), so just
 		// replace the body in a clone.
