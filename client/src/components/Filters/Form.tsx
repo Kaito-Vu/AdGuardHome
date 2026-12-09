@@ -1,12 +1,14 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useForm, Controller, FormProvider } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import clsx from 'clsx';
 import { validatePath, validateRequiredValue } from '../../helpers/validators';
 
 import { MODAL_OPEN_TIMEOUT, MODAL_TYPE } from '../../helpers/constants';
 import filtersCatalog from '../../helpers/filters/filters';
 import { FiltersList } from './FiltersList';
 import { Input } from '../ui/Controls/Input';
+import './FileDropzone.css';
 
 type FormValues = {
     enabled: boolean;
@@ -57,6 +59,7 @@ export const Form = ({
 
     const file = watch('file');
     const isAddingFilter = modalType === MODAL_TYPE.ADD_FILTERS;
+    const [isDragActive, setIsDragActive] = useState(false);
 
     const openModal = (modalType: keyof typeof MODAL_TYPE, timeout = MODAL_OPEN_TIMEOUT) => {
         toggleFilteringModal(undefined);
@@ -150,16 +153,57 @@ export const Form = ({
                                             name="file"
                                             control={control}
                                             render={({ field: { onChange, onBlur, name, ref } }) => (
-                                                <input
-                                                    type="file"
-                                                    name={name}
-                                                    ref={ref}
-                                                    className="form-control-file"
-                                                    data-testid="filters_file"
-                                                    accept=".txt"
-                                                    onBlur={onBlur}
-                                                    onChange={(e) => onChange(e.target.files?.[0] ?? null)}
-                                                />
+                                                <div
+                                                    className={clsx('upload-dropzone', {
+                                                        'upload-dropzone--active': isDragActive,
+                                                        'upload-dropzone--filled': Boolean(file),
+                                                    })}
+                                                    onDragEnter={(e) => {
+                                                        e.preventDefault();
+                                                        setIsDragActive(true);
+                                                    }}
+                                                    onDragOver={(e) => {
+                                                        e.preventDefault();
+                                                        setIsDragActive(true);
+                                                    }}
+                                                    onDragLeave={(e) => {
+                                                        e.preventDefault();
+                                                        setIsDragActive(false);
+                                                    }}
+                                                    onDrop={(e) => {
+                                                        e.preventDefault();
+                                                        setIsDragActive(false);
+                                                        onChange(e.dataTransfer.files?.[0] ?? null);
+                                                    }}>
+                                                    <input
+                                                        type="file"
+                                                        name={name}
+                                                        ref={ref}
+                                                        className="upload-dropzone__input"
+                                                        data-testid="filters_file"
+                                                        accept=".txt"
+                                                        onBlur={onBlur}
+                                                        onChange={(e) => onChange(e.target.files?.[0] ?? null)}
+                                                    />
+
+                                                    <span className="upload-dropzone__text">
+                                                        {file ? file.name : t('upload_filter_file_dropzone')}
+                                                    </span>
+
+                                                    {file && (
+                                                        <button
+                                                            type="button"
+                                                            className="upload-dropzone__clear"
+                                                            data-testid="filters_file_clear"
+                                                            aria-label={t('upload_filter_file_remove')}
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                onChange(null);
+                                                            }}>
+                                                            ×
+                                                        </button>
+                                                    )}
+                                                </div>
                                             )}
                                         />
                                     </div>
